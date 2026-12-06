@@ -75,7 +75,7 @@ function renderLogin(){
   document.getElementById('app').innerHTML = `
     <div class="login-page">
       <div class="login-brand">
-        <div class="login-map" aria-hidden="true"><img src="images/ndola-map.jpg" alt=""></div>
+        <div class="login-map" aria-hidden="true"><div id="loginMap"></div></div>
         <div class="top"><div class="emblem">NLMS</div><span>${SYSTEM_NAME}</span></div>
         <div>
           <h1>Land records, plot sales and approvals in one place.</h1>
@@ -97,6 +97,17 @@ function renderLogin(){
       </div>
     </div>`;
   loginMessage = null;
+  showLoginMap();
 }
 
 document.getElementById('app').innerHTML = `<div class="loading-screen"></div>`;
+
+// Satellite picture of Ndola behind the sign-in text (Esri). Nothing is shown without a key.
+function showLoginMap(){
+  const el = document.getElementById('loginMap');
+  if(!el || typeof L === 'undefined' || !ESRI_API_KEY || ESRI_API_KEY.startsWith('PASTE_')) return;
+  const m = L.map(el, { center: NDOLA_CENTER, zoom: 15, zoomControl: false, attributionControl: true,
+    dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false });
+  L.tileLayer('https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=' + encodeURIComponent(ESRI_API_KEY), { maxZoom: 19, attribution: 'Powered by Esri' }).addTo(m);
+  m.attributionControl.setPrefix(false);
+}

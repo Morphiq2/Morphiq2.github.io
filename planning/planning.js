@@ -3,6 +3,7 @@
 // Sidebar links for every Planning page
 const PLANNING_NAV = [
   { view:'planning', label:'Dashboard', icon:'dash', href:'planningDashboard.html' },
-  { view:'planning-areas', label:'Areas and categories', icon:'map', href:'planningAreas.html', also:['planning-area'] },
+  { view:'planning-map', label:'Map', icon:'map', href:'planningMap.html' },
+  { view:'planning-areas', label:'Areas', icon:'areas', href:'planningAreas.html' },
   { view:'settings', label:'Settings', icon:'settings', href:'planningSettings.html' }
 ];

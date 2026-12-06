@@ -4,8 +4,8 @@
 // Sidebar links for every Legal page
 const LEGAL_NAV = [
   { view:'legal', label:'Dashboard', icon:'dash', href:'legalDashboard.html' },
-  { view:'legal-areas', label:'Areas', icon:'map', href:'legalAreas.html' },
-  { view:'legal-apps', label:'Applications', icon:'file', href:'legalApplications.html', badge: () => legalNeedsAction().length },
+  { view:'legal-areas', label:'Areas', icon:'map', href:'legalAreas.html', badge: () => legalNeedsAction().length },
+  { view:'legal-owners', label:'Plot owners', icon:'owners', href:'legalPlotOwners.html' },
   { view:'settings', label:'Settings', icon:'settings', href:'legalSettings.html' }
 ];
 
@@ -37,6 +37,22 @@ function needsLegal(a){
 }
 
 const legalNeedsAction = () => state.applications.filter(needsLegal);
+
+// Tabs for an area's applications
+const LEGAL_TABS = {
+  all:       { label:'All',               test: () => true },
+  action:    { label:'Needs your action', test: needsLegal },
+  finance:   { label:'With Finance',      test: a => (STAGES[a.stage] || {}).by === 'finance' },
+  interview: { label:'Interviews',        test: a => a.stage === 'interview' },
+  notice:    { label:'Demand notices',    test: a => ['notice','notice_check','notice_rejected','ready'].includes(a.stage) },
+  waiting:   { label:'Waiting list',      test: a => a.stage === 'waiting' },
+  finished:  { label:'Finished',          test: a => CLOSED_STAGES.includes(a.stage) }
+};
+function matchesSearch(a, q){
+  if(!q) return true;
+  const p = a.applicant || {};
+  return [a.serialNumber, a.plotNumber, a.areaName, a.categoryName, p.fullName, p.nrc, p.phone, a.notice && a.notice.number].some(v => (v || '').toLowerCase().includes(q));
+}
 
 const withFinance = () => state.applications.filter(a => (STAGES[a.stage] || {}).by === 'finance');
 
@@ -86,9 +102,10 @@ function openPlotModal(id){
 }
 
 // ---------- New application ----------
-function openNewApplication(plotId){
-  const open = openPlotsForApplications();
-  if(open.length === 0){ alert('No plots are taking applications. Open an area for applications first, or every open plot has reached its limit.'); return; }
+// areaId limits the choice to one area's plots
+function openNewApplication(plotId, areaId){
+  const open = openPlotsForApplications().filter(p => !areaId || p.areaId === areaId);
+  if(open.length === 0){ alert(areaId ? 'No plots in this area are taking applications. Open the area for applications first, or every plot has reached its limit.' : 'No plots are taking applications. Open an area for applications first, or every open plot has reached its limit.'); return; }
   openModal(`
     <h2>New application</h2>
     <p class="sub">Enter the details from the applicant's paper form.</p>
@@ -196,18 +213,18 @@ function legalActionHtml(a){
     case 'interview': {
       const r = roundOf(a);
       if(isRoundOpen(r)) return `<p class="field-hint">Interviews start after applications for ${esc(a.areaName)} close on ${fmtDay(r.deadline)}.</p>`;
+      const period = interviewPeriodFor(a);
+      if(!period) return box('Interview', `
+        <p style="font-size:13.5px; margin-bottom:12px;">Interview dates for <b>${esc(a.categoryName)}</b> in ${esc(a.areaName)} have not been set yet.</p>
+        <div class="btn-row"><a class="btn btn-primary" href="legalAreas.html?area=${a.areaId}&tab=interviews">Set interview dates</a></div>`);
       return box('Interview', `
-        <div class="form-field"><label>Interview date</label><input id="actDate" type="date" value="${a.interviewDate || ''}"></div>
+        <div class="fee-line"><span>Interviews for ${esc(a.categoryName)}</span><strong>${periodText(period)}</strong></div>
         <div class="btn-row">
-          <button class="btn btn-ghost" onclick="saveInterviewDate('${a.id}')">${a.interviewDate ? 'Change date' : 'Set date'}</button>
-          ${a.interviewDate ? `
-            <span style="margin-left:auto;"></span>
-            ${holder ? '' : `<button class="btn btn-approve" onclick="noticeFormFor='${a.id}'; openApplication('${a.id}')">Selected</button>`}
-            <button class="btn btn-ghost" onclick="recordInterview('${a.id}','waiting')">Waiting list</button>
-            <button class="btn btn-reject" onclick="recordInterview('${a.id}','fail')">Failed</button>` : ''}
+          ${holder ? '' : `<button class="btn btn-approve" onclick="noticeFormFor='${a.id}'; openApplication('${a.id}')">Selected</button>`}
+          <button class="btn btn-ghost" onclick="recordInterview('${a.id}','waiting')">Waiting list</button>
+          <button class="btn btn-reject" onclick="recordInterview('${a.id}','fail')">Failed</button>
         </div>
-        ${!a.interviewDate ? '<p class="field-hint">Set the interview date first. You can record the result after the interview.</p>'
-          : holder ? `<p class="field-hint">${esc(a.plotNumber)} has already been offered to ${esc(applicantName(holder))}, so this applicant can only go on the waiting list or fail.</p>`
+        ${holder ? `<p class="field-hint">${esc(a.plotNumber)} has already been offered to ${esc(applicantName(holder))}, so this applicant can only go on the waiting list or fail.</p>`
           : '<p class="field-hint">Only one applicant can be selected for each plot. Selecting issues their demand notice.</p>'}`);
     }
     case 'waiting':
@@ -256,15 +273,6 @@ function resubmitFee(id, field, nextStage){
   });
 }
 
-function saveInterviewDate(id){
-  const a = state.applications.find(x => x.id === id);
-  const date = document.getElementById('actDate').value;
-  if(!date){ alert('Choose the interview date.'); return; }
-  withBusy(async () => {
-    await updateApplication(id, { interviewDate: date });
-    await log('Interview date set', `${a.serialNumber} · ${applicantName(a)} · ${fmtDay(date)}`);
-  });
-}
 
 function recordInterview(id, result){
   const a = state.applications.find(x => x.id === id);

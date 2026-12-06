@@ -1,12 +1,13 @@
 // Ndola Land Management System — Settings page, used by every department.
 // Shows the signed-in person's account details and lets them change their password.
 
-function renderSettings(){
+// extra: a department's own settings, shown below (Planning adds its categories)
+function renderSettings(extra){
   const u = currentUser;
   const meta = DEPT_META[u.role];
   const statusLabel = { active:'Active', suspended:'Suspended', blocked:'Blocked' }[u.status] || u.status;
   shell(`
-    ${topbar('Settings', 'Your account details and password.')}
+    ${topbar('Settings', extra ? 'Your account details, password and department settings.' : 'Your account details and password.')}
     <div class="settings-grid">
       <div class="panel">
         <div class="panel-head"><h2>Account details</h2></div>
@@ -33,6 +34,7 @@ function renderSettings(){
         <div class="form-field"><label>Confirm new password</label><input id="cpConfirm" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter') changePassword()"></div>
         <div class="btn-row"><button class="btn btn-primary" onclick="changePassword()">Update password</button></div>
       </div>
+      ${extra ? `<div class="settings-wide">${extra}</div>` : ''}
     </div>
   `);
 }

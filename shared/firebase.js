@@ -10,6 +10,17 @@ const firebaseConfig = {
   appId: "1:420673785021:web:98b3740311f0553d617bd4",
   measurementId: "G-KQSJ8L6TW3"
 };
+// ---------- Satellite map (Esri) ----------
+// Paste the API key from your ArcGIS Location Platform account here.
+// Without a key the map still shows areas and plots, but no satellite picture.
+const ESRI_API_KEY = 'AAPTaHwD85U67kyj8jnrcJ_kUXg..nZc8GPzl6fbwswJ6Ttdd3XkxZrJTE7OYQWh_bNffGqymbVauLmGoWm4G14_xu741Vx0jLPftPPERPlg-9n4gNu9SD9b27LqaTOhKAr_7rwbi_fv2ApnYWK0atsMnB1KcIi7wSHBfauYI0wzAF409mARPeIjuBSHgDOVWnnDeDhMXcbiolhHdh8S2IP0dURYCWidUybFO-3t3N3v6PMdjG1plJlae1dCpEplm-HrIiWYwiiNMIwEnr04.AT1_hg904Se5';
+const NDOLA_CENTER = [-12.9587, 28.6366];   // latitude, longitude
+const NDOLA_ZOOM = 13;
+// The map stays inside this box around the Copperbelt Province (south-west and
+// north-east corners). Areas and plots must also lie inside it. The map still opens on Ndola.
+const MAP_BOUNDS = [[-14.20, 26.50], [-12.00, 29.30]];
+const MAP_REGION_NAME = 'the Copperbelt';
+
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
@@ -36,9 +47,9 @@ const DEFAULT_ADMIN_EMAIL = usernameToEmail(DEFAULT_ADMIN_USERNAME);
 
 // Departments. The key is the role saved on each user account.
 const DEPT_META = {
-  lands:   { label:'Planning', code:'PL', page:'planning/planningDashboard.html', desc:'Cuts out and registers new plots on the map.' },
+  lands:   { label:'Planning', code:'PL', page:'planning/planningDashboard.html', desc:'Creates areas, cuts plots and sets their categories.' },
   legal:   { label:'Legal',    code:'LG', page:'legal/legalDashboard.html',    desc:'Handles applications, interviews and plot allocation.' },
-  finance: { label:'Finance',  code:'FN', page:'finance/financeDashboard.html',  desc:'Verifies bank transaction IDs for fees.' },
+  finance: { label:'Finance',  code:'FN', page:'finance/financeDashboard.html',  desc:'Verifies bank transaction IDs for all fees paid.' },
   it:      { label:'IT',       code:'IT', page:'it/itDashboard.html',       desc:'Manages user accounts and monitors the system.' },
   auditor: { label:'Auditor',  code:'AU', page:'auditor/auditorDashboard.html',  desc:'Reviews the whole process without making changes.' }
 };

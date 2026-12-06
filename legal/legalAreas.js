@@ -7,37 +7,27 @@ function openArea(id){ location.href = id ? 'legalAreas.html?area=' + encodeURIC
 const readyAreas = () => state.areas.filter(a => a.readyAt).sort(byName);
 // Fees can be changed until the first demand notice in the area is issued
 function areaFeesLocked(areaId){ return state.applications.some(a => a.areaId === areaId && a.notice && a.notice.number); }
-function areaCategories(area){ return (area.categoryIds || []).map(categoryById).filter(Boolean).sort(byName); }
+// Categories used by the area's plots (every plot has one before the area reaches Legal)
+function areaCategories(area){ return [...new Set(state.plots.filter(p => p.areaId === area.id).map(p => p.categoryId).filter(Boolean))].map(categoryById).filter(Boolean).sort(byName); }
 
 function renderLegalAreas(){
   const area = areaById(openedAreaId());
   if(area && area.readyAt) renderLegalArea(area); else renderLegalAreaList();
 }
 
-// ---------- All ready areas ----------
+// ---------- All ready areas: names only ----------
 function renderLegalAreaList(){
   const areas = readyAreas();
   shell(`
-    ${topbar('Areas', 'Areas Planning has prepared. Open one to set its fees and take applications.')}
+    ${topbar('Areas', 'Areas prepared by Planning.')}
     ${areas.length === 0 ? '<div class="empty-note">Planning has not marked any area as ready yet.</div>' : `
-    <div class="area-grid">
+    <div class="area-name-grid">
       ${areas.map(a => {
-        const plots = state.plots.filter(p => p.areaId === a.id);
-        const count = s => plots.filter(p => p.status === s).length;
-        const r = roundForArea(a.id);
-        const applicants = state.applications.filter(x => x.areaId === a.id).length;
+        const hasPlots = state.plots.some(p => p.areaId === a.id && p.status === 'available');
         return `
-        <button class="area-card" onclick="openArea('${a.id}')">
-          <div class="head">
-            <div><div class="nm">${esc(a.name)}</div><div class="muted-sm">Application fee ${areaFee(a.id) !== null ? fmtK(areaFee(a.id)) : 'not set'}</div></div>
-            <span class="pill ${isRoundOpen(r) ? 'available' : 'neutral'}">${roundStatusText(r)}</span>
-          </div>
-          <div class="metrics">
-            <div><div class="v">${plots.length}</div><div class="k">Plots</div></div>
-            <div><div class="v" style="color:var(--available)">${count('available')}</div><div class="k">Available</div></div>
-            <div><div class="v" style="color:var(--sold)">${count('allocated')}</div><div class="k">Allocated</div></div>
-            <div><div class="v">${applicants}</div><div class="k">Applicants</div></div>
-          </div>
+        <button class="area-name-card" onclick="openArea('${a.id}')">
+          <span class="pin ${hasPlots ? 'has' : 'none'}" title="${hasPlots ? 'Plots available' : 'No plots available'}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg></span>
+          <span class="nm">${esc(a.name)}</span>
         </button>`;
       }).join('')}
     </div>`}
@@ -45,56 +35,157 @@ function renderLegalAreaList(){
 }
 
 // ---------- One area ----------
+// Three tabs so nothing is shown twice: Applications, Plots (map and list), Fees.
+let areaSection = ['applications','interviews','plots','fees'].includes(new URLSearchParams(location.search).get('tab')) ? new URLSearchParams(location.search).get('tab') : 'applications';
+function setAreaSection(k){ areaSection = k; scheduleRender(); }
+
 function renderLegalArea(area){
   const plots = state.plots.filter(p => p.areaId === area.id).sort((a,b) => a.plotNumber.localeCompare(b.plotNumber));
   const count = s => plots.filter(p => p.status === s).length;
   const r = roundForArea(area.id);
   const open = isRoundOpen(r);
-  const applicants = state.applications.filter(a => a.areaId === area.id);
+  const apps = state.applications.filter(a => a.areaId === area.id);
+  const feesSet = areaFee(area.id) !== null;
+  const sections = [
+    { k:'applications', label:'Applications', n: apps.length },
+    { k:'interviews',   label:'Interviews',   n: null, warn: interviewsMissing(area, r) },
+    { k:'plots',        label:'Plots',        n: plots.length },
+    { k:'fees',         label:'Fees',         n: null, warn: !feesSet }
+  ];
   setMapView(area);
   shell(`
     <div class="breadcrumb"><button onclick="openArea(null)">Areas</button><span>/</span><span style="color:var(--ink);">${esc(area.name)}</span></div>
     <div class="topbar">
-      <div><h1>${esc(area.name)}</h1><p class="page-sub">${r ? `${roundStatusText(r)} · limit ${r.limitPerPlot} applicants per plot` : 'Not opened for applications yet'}</p></div>
-      <div style="display:flex; align-items:center; gap:10px;">
-        <span class="pill ${open ? 'available' : 'neutral'}">${open ? 'Open for applications' : r ? 'Applications closed' : 'Not opened'}</span>
-        ${open ? `<button class="btn btn-ghost btn-sm" onclick="closeRound('${r.id}')">Close now</button>`
-               : `<button class="btn btn-primary btn-sm" onclick="openRoundModal('${area.id}')" ${count('available') ? '' : 'disabled title="No available plots"'}>Open for applications</button>`}
-      </div>
+      <div><h1>${esc(area.name)}</h1>
+        <p class="page-sub"><span class="status-dot ${open ? 'on' : ''}"></span>${r ? `${roundStatusText(r)} · up to ${r.limitPerPlot} applicants per plot` : 'Not opened for applications yet'}</p></div>
+      <div>${open ? `<button class="btn btn-ghost btn-sm" onclick="closeRound('${r.id}')">Close applications</button>`
+                  : `<button class="btn btn-primary btn-sm" onclick="openRoundModal('${area.id}')" ${count('available') ? '' : 'disabled title="No available plots"'}>Open for applications</button>`}</div>
     </div>
     <div class="stats-row">
       ${statCard(plots.length, 'Plots')}
       ${statCard(count('available'), 'Available', 'available')}
-      ${statCard(count('offered'), 'Offered', 'pending')}
       ${statCard(count('allocated'), 'Allocated', 'sold')}
-      ${statCard(applicants.length, 'Applicants')}
+      ${statCard(apps.length, 'Applicants')}
     </div>
-    <div class="layout-2col">
-      ${areaFeesPanelHtml(area)}
-      ${plotOwnersPanelHtml(area)}
+    <div class="page-tabs">
+      ${sections.map(t => `<button class="page-tab ${areaSection === t.k ? 'active' : ''}" onclick="setAreaSection('${t.k}')">${t.label}${t.n !== null ? `<span class="n">${t.n}</span>` : ''}${t.warn ? '<span class="warn">Not set</span>' : ''}</button>`).join('')}
     </div>
-    ${mapPanelHtml('Area map', 'Click a plot for its applicants', true)}
+    ${areaSection === 'plots' ? areaPlotsHtml(area, plots, r)
+      : areaSection === 'interviews' ? areaInterviewsHtml(area, plots, r)
+      : areaSection === 'fees' ? `<div style="max-width:720px;">${areaFeesPanelHtml(area)}</div>`
+      : areaApplicationsPanelHtml(area)}
+  `);
+  if(areaSection === 'plots'){ renderAreaShapes(null); renderPlotShapesOnMap(); }
+}
+
+// ---------- Interview dates, one range per category ----------
+function roundCategories(plots){
+  return [...new Set(plots.map(p => p.categoryId).filter(Boolean))].map(categoryById).filter(Boolean).sort(byName);
+}
+// True when a category has applicants waiting for interview but no dates yet
+function interviewsMissing(area, r){
+  if(!r) return false;
+  const dates = r.interviewDates || {};
+  return state.applications.some(a => a.roundId === r.id && a.stage === 'interview' && !(dates[a.categoryId] && dates[a.categoryId].from));
+}
+function areaInterviewsHtml(area, plots, r){
+  if(!r) return `<div class="panel"><div class="empty-note">Open the area for applications first. Interview dates are set for each round of applications.</div></div>`;
+  const cats = roundCategories(plots);
+  const dates = r.interviewDates || {};
+  const inRound = state.applications.filter(a => a.roundId === r.id);
+  return `
     <div class="panel">
-      <div class="panel-head"><h2>Plots</h2><span class="hint">${plots.length} plot${plots.length === 1 ? '' : 's'}</span></div>
-      ${plots.length === 0 ? '<div class="empty-note">No plots in this area.</div>' : `
-      <div class="table-wrap"><table>
-        <thead><tr><th>Plot</th><th>Category</th><th>Size</th><th>Demand notice amount</th><th>Applications</th><th>Status</th></tr></thead>
-        <tbody>${plots.map(p => {
-          const apps = plotApplications(p, r), amount = noticeAmountFor(p);
-          const waiting = apps.filter(a => a.stage === 'waiting').length;
-          return `<tr style="cursor:pointer;" onclick="openPlotModal('${p.id}')">
-            <td><span class="code">${esc(p.plotNumber)}</span></td>
-            <td>${esc(p.categoryName)}</td>
-            <td>${p.sizeSqm} sqm</td>
-            <td>${amount !== null ? fmtK(amount) : '<span class="muted-sm">Not set</span>'}</td>
-            <td>${r ? `${apps.length} / ${r.limitPerPlot}${waiting ? ` <span class="applicants-mini">· ${waiting} waiting</span>` : ''}` : '<span class="muted-sm">Not opened</span>'}</td>
-            <td>${plotPill(p.status)}</td>
+      <div class="panel-head"><h2>Interview dates</h2><span class="hint">Applications ${isRoundOpen(r) ? 'close' : 'closed'} ${fmtDay(r.deadline)}</span></div>
+      <table class="clean-table">
+        <thead><tr><th>Category</th><th>For interview</th><th>From</th><th>To</th><th>Status</th></tr></thead>
+        <tbody>${cats.length === 0 ? '<tr class="empty-row"><td colspan="5">No categorised plots in this area.</td></tr>' : cats.map(c => {
+          const d = dates[c.id] || {};
+          const waiting = inRound.filter(a => a.categoryId === c.id && a.stage === 'interview').length;
+          return `<tr class="static-row">
+            <td class="strong">${esc(c.name)}</td>
+            <td>${waiting} applicant${waiting === 1 ? '' : 's'}</td>
+            <td><input id="ivFrom_${c.id}" type="date" class="filter-select date-input" value="${d.from || ''}" min="${r.deadline}"></td>
+            <td><input id="ivTo_${c.id}" type="date" class="filter-select date-input" value="${d.to || ''}" min="${r.deadline}"></td>
+            <td>${d.from ? '<span class="soft-pill green">Set</span>' : waiting ? '<span class="soft-pill amber">Not set</span>' : '<span class="soft-pill grey">Not set</span>'}</td>
           </tr>`;
         }).join('')}</tbody>
-      </table></div>`}
-    </div>
-  `);
-  renderPlotShapesOnMap();
+      </table>
+      ${cats.length ? `<div class="btn-row" style="margin-top:16px;"><button class="btn btn-primary" onclick="saveInterviewDates('${r.id}')">Save interview dates</button></div>
+      <p class="field-hint">Every applicant in a category is interviewed within its dates. Dates must be after applications close. Results can be recorded once applications have closed.</p>` : ''}
+    </div>`;
+}
+function saveInterviewDates(roundId){
+  const r = state.rounds.find(x => x.id === roundId);
+  const area = areaById(r.areaId);
+  const cats = roundCategories(state.plots.filter(p => p.areaId === r.areaId));
+  const out = {};
+  const changes = [];
+  for(const c of cats){
+    const from = document.getElementById('ivFrom_' + c.id).value;
+    const to = document.getElementById('ivTo_' + c.id).value;
+    if(!from && !to) continue;
+    if(!from || !to){ alert(`Enter both dates for ${c.name}.`); return; }
+    if(from <= r.deadline){ alert(`Interviews for ${c.name} must start after applications close on ${fmtDay(r.deadline)}.`); return; }
+    if(to < from){ alert(`For ${c.name}, the end date must be on or after the start date.`); return; }
+    out[c.id] = { from, to };
+    const old = (r.interviewDates || {})[c.id] || {};
+    if(old.from !== from || old.to !== to) changes.push(`${c.name}: ${periodText({ from, to })}`);
+  }
+  if(changes.length === 0 && Object.keys(out).length === Object.keys(r.interviewDates || {}).length){ alert('Nothing has changed.'); return; }
+  withBusy(async () => {
+    await db.collection('rounds').doc(roundId).update({ interviewDates: out, interviewDatesUpdatedAt: new Date().toISOString(), interviewDatesUpdatedBy: currentUser.username });
+    await log('Interview dates set', `${area.name} · ${changes.join(' · ') || 'dates removed'}`);
+    alert('Interview dates saved.');
+  });
+}
+
+// Map on the left, the list of plots on the right
+function areaPlotsHtml(area, plots, r){
+  return `
+    <div class="layout-map">
+      ${mapPanelHtml('Map', 'Click a plot for its applicants', true)}
+      <div class="panel">
+        <div class="panel-head"><h2>Plots</h2></div>
+        ${plots.length === 0 ? '<div class="empty-note">No plots in this area.</div>' : plots.map(p => {
+          const n = plotApplications(p, r).length;
+          return `<div class="list-row" style="cursor:pointer;" onclick="openPlotModal('${p.id}')">
+            <div><span class="code">${esc(p.plotNumber)}</span><div class="muted-sm" style="margin-top:5px;">${esc(p.categoryName)} · ${r ? `${n} of ${r.limitPerPlot} applicants` : 'no applications yet'}</div></div>
+            ${plotPill(p.status)}
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+// ---------- Applications in this area ----------
+let areaAppTab = 'all';
+let areaAppSearch = '';
+function areaAppsList(areaId){
+  const q = areaAppSearch.trim().toLowerCase();
+  return sortedApplications(state.applications.filter(a => a.areaId === areaId && LEGAL_TABS[areaAppTab].test(a) && matchesSearch(a, q)));
+}
+function setAreaAppTab(t){ areaAppTab = t; scheduleRender(); }
+function setAreaAppSearch(v){
+  areaAppSearch = v;
+  const el = document.getElementById('areaAppsTable');
+  if(el) el.innerHTML = applicationsTableHtml(areaAppsList(openedAreaId()), { empty:'No applications match.' });
+}
+function areaApplicationsPanelHtml(area){
+  const inArea = state.applications.filter(a => a.areaId === area.id);
+  const open = isRoundOpen(roundForArea(area.id));
+  return `
+    <div class="panel">
+      <div class="panel-head">
+        <div class="tabs">
+          ${Object.entries(LEGAL_TABS).map(([k,t]) => `<button class="tab ${areaAppTab === k ? 'active' : ''}" onclick="setAreaAppTab('${k}')">${t.label}<span class="n">${inArea.filter(t.test).length}</span></button>`).join('')}
+        </div>
+        <div class="log-filters">
+          <input id="areaAppSearch" class="search-input" type="text" placeholder="Search applications" value="${esc(areaAppSearch)}" oninput="setAreaAppSearch(this.value)">
+          <button class="btn btn-primary btn-sm" onclick="openNewApplication(null, '${area.id}')" ${open ? '' : 'disabled title="Open the area for applications first"'}>New application</button>
+        </div>
+      </div>
+      <div id="areaAppsTable">${applicationsTableHtml(areaAppsList(area.id), { empty: inArea.length ? 'No applications match.' : 'No applications in this area yet.' })}</div>
+    </div>`;
 }
 
 // ---------- Fees for this area ----------
@@ -143,21 +234,6 @@ function saveAreaFees(areaId){
     await log('Area fees updated', `${area.name} · application fee ${fmtK(applicationFee)}${list ? ' · ' + list : ''}`);
     alert('Fees saved.');
   });
-}
-
-// ---------- Plot owners in this area ----------
-function plotOwnersPanelHtml(area){
-  const owners = state.applications.filter(a => a.areaId === area.id && a.stage === 'allocated')
-    .sort((a,b) => a.plotNumber.localeCompare(b.plotNumber));
-  return `
-    <div class="panel">
-      <div class="panel-head"><h2>Plot owners</h2><span class="hint">${owners.length} plot${owners.length === 1 ? '' : 's'} issued</span></div>
-      ${owners.length === 0 ? '<div class="empty-note">No plots have been issued in this area yet.</div>' : owners.map(a => `
-        <div class="list-row" style="cursor:pointer;" onclick="openApplication('${a.id}')">
-          <div><div class="t">${esc(applicantName(a))}</div><div class="muted-sm">NRC ${esc((a.applicant || {}).nrc)} · ${esc(a.categoryName)}</div></div>
-          <div style="text-align:right;"><span class="code">${esc(a.plotNumber)}</span><div class="muted-sm" style="margin-top:4px;">Issued ${fmtDay(a.allocatedAt)}</div></div>
-        </div>`).join('')}
-    </div>`;
 }
 
 // ---------- Opening and closing applications ----------
