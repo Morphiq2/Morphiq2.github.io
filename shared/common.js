@@ -1,7 +1,7 @@
 // Ndola Land Management System — shared page code.
 // Page protection, live data, sidebar, pop-ups, online status and the activity log.
 
-const state = { plots: [], applications: [], activityLog: [], users: [], categories: [], areas: [], rounds: [], areaFees: [] };
+const state = { plots: [], applications: [], activityLog: [], users: [], categories: [], areas: [], rounds: [], areaFees: [], documents: [], noticeTemplates: [] };
 let currentUser = null;
 let currentView = null;
 let PAGE = null;
@@ -86,7 +86,7 @@ function startListeners(){
   unsubscribers.push(db.collection('applications').onSnapshot(s => {
     state.applications = s.docs.map(d => ({ id:d.id, ...d.data() })); scheduleRender();
   }, onErr));
-  ['categories','areas','rounds','areaFees'].forEach(name => {
+  ['categories','areas','rounds','areaFees','documents','noticeTemplates'].forEach(name => {
     unsubscribers.push(db.collection(name).onSnapshot(s => {
       state[name] = s.docs.map(d => ({ id:d.id, ...d.data() })); scheduleRender();
     }, onErr));
@@ -119,13 +119,23 @@ function scheduleRender(){
     renderQueued = false;
     if(!currentUser || !currentView) return;
     if(renderBlocked()) return;
-    const saved = {};
-    document.querySelectorAll('#app input[id], #app select[id], #app textarea[id]').forEach(el => { saved[el.id] = el.value; });
-    const focusedId = document.activeElement && document.activeElement.id;
+    // Keep what the user has typed or ticked (file pickers cannot be restored)
+    const saved = {}, ticked = {};
+    document.querySelectorAll('#app input[id], #app select[id], #app textarea[id]').forEach(el => {
+      if(el.type === 'file') return;
+      if(el.type === 'checkbox' || el.type === 'radio') ticked[el.id] = el.checked; else saved[el.id] = el.value;
+    });
+    const act = document.activeElement, focusedId = act && act.id;
+    let caret = null;
+    try{ if(act && typeof act.selectionStart === 'number') caret = [act.selectionStart, act.selectionEnd]; } catch(e){}
     PAGE.render();
     Object.entries(saved).forEach(([id, v]) => { const el = document.getElementById(id); if(el) el.value = v; });
+    Object.entries(ticked).forEach(([id, v]) => { const el = document.getElementById(id); if(el) el.checked = v; });
     afterRender();
-    if(focusedId){ const f = document.getElementById(focusedId); if(f) f.focus(); }
+    if(focusedId){
+      const f = document.getElementById(focusedId);
+      if(f){ f.focus(); if(caret) try{ f.setSelectionRange(caret[0], caret[1]); } catch(e){} }
+    }
     if(modalRefresher){
       const kept = {};
       document.querySelectorAll('#modalRoot input[id], #modalRoot select[id], #modalRoot textarea[id]').forEach(el => { kept[el.id] = el.value; });
@@ -225,7 +235,7 @@ let modalRefresher = null;
 function closeModal(){ const r = document.getElementById('modalRoot'); if(r) r.innerHTML = ''; modalRefresher = null; }
 function openModal(html, wide){
   document.getElementById('modalRoot').innerHTML =
-    `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal-box ${wide ? 'wide' : ''}">${html}</div></div>`;
+    `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal-box ${wide === true ? 'wide' : (wide || '')}">${html}</div></div>`;
 }
 
 // ---------- Page layout ----------
@@ -317,7 +327,7 @@ function applicationsTableHtml(list, opts = {}){
             <td><div class="strong-line">${esc(applicantName(a))}</div><div class="sub-line">${esc(a.applicant && a.applicant.nrc)}</div></td>
             <td><div class="strong-line">${esc(a.plotNumber)}</div><div class="sub-line">${esc(a.categoryName || '')}</div></td>
             ${opts.showArea ? `<td>${esc(a.areaName || '—')}</td>` : ''}
-            <td>${stagePill(a.stage)}</td>
+            <td>${appStagePill(a)}</td>
             <td>${s.by ? DEPT_META[s.by].label : '—'}</td>
             <td>${fmtDay(a.submittedAt)}</td>
           </tr>`;
@@ -346,6 +356,17 @@ function roundStatusText(r){
 // Applications for one plot in its area's current round
 function plotApplications(plot, round){
   return state.applications.filter(a => a.plotId === plot.id && (!round || a.roundId === round.id));
+}
+
+// The stage tag for one application. Waiting for interview shows whether its
+// category's interview dates are set, coming up, or under way (results to record).
+function appStagePill(a){
+  if(a.stage === 'interview'){
+    const p = interviewPeriodFor(a);
+    if(p && todayStr() >= p.from) return '<span class="pill pending">Record results</span>';
+    if(p) return `<span class="pill neutral">Interview from ${fmtDay(p.from)}</span>`;
+  }
+  return stagePill(a.stage);
 }
 
 // Interview dates are set per category for each round: rounds.interviewDates[categoryId] = { from, to }
@@ -387,7 +408,7 @@ function applicationDetailsHtml(a){
   return `
     <div class="modal-head">
       <div>
-        <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;"><span class="code lg">${esc(a.serialNumber)}</span>${stagePill(a.stage)}</div>
+        <div style="display:flex; gap:8px; align-items:center; margin-bottom:8px;"><span class="code lg">${esc(a.serialNumber)}</span>${appStagePill(a)}</div>
         <h2>${esc(p.fullName)}</h2>
         <p class="sub">NRC ${esc(p.nrc)}${p.phone ? ` · ${esc(p.phone)}` : ''}${p.address ? ` · ${esc(p.address)}` : ''}</p>
       </div>
@@ -401,39 +422,94 @@ function applicationDetailsHtml(a){
 }
 
 // Printable demand notice
+// ---------- Demand notice design (made by IT, used by Legal) ----------
+// Fill-in fields IT can put in the text; the system replaces them for each applicant.
+const NOTICE_FIELDS = [
+  ['applicant_name', 'Applicant name'], ['nrc', 'NRC number'], ['phone', 'Phone'], ['address', 'Address'],
+  ['form_number', 'Application form number'], ['plot_number', 'Plot number'], ['area', 'Area'], ['category', 'Category'],
+  ['plot_size', 'Plot size'], ['amount', 'Amount to pay'], ['pay_by', 'Pay-by date'], ['notice_number', 'Notice number'], ['issue_date', 'Date issued']
+];
+// The design used until IT publishes one
+const DEFAULT_NOTICE_TEMPLATE = {
+  councilName: 'Ndola City Council',
+  departmentLine: 'Legal Department',
+  address: '',
+  contacts: '',
+  logoUrl: '',
+  title: 'Demand Notice',
+  body: 'To {{applicant_name}}, NRC {{nrc}}.\n\nFollowing your successful interview for the plot below, you are required to pay the amount shown on or before the due date for the plot to be issued to you.',
+  showTable: true,
+  payment: 'Pay at the bank and bring the receipt with its transaction ID to the Legal Department.',
+  terms: 'If payment is not made by the due date, this notice may be cancelled and the plot offered to another applicant.'
+};
+function noticeTemplateById(version){
+  return version ? state.noticeTemplates.find(t => t.version === version) : null;
+}
+function publishedNoticeVersion(){
+  const d = state.documents.find(x => x.id === 'legalDemandNotice');
+  return d && d.publishedVersion ? d.publishedVersion : 0;
+}
+// Values for the fill-in fields of one application
+function noticeValues(a){
+  const n = a.notice || {}, p = a.applicant || {};
+  const plot = state.plots.find(x => x.id === a.plotId) || {};
+  const size = plot.sizeSqm || a.sizeSqm;
+  return {
+    applicant_name: p.fullName || '', nrc: p.nrc || '', phone: p.phone || '', address: p.address || '',
+    form_number: a.serialNumber || '', plot_number: a.plotNumber || '', area: a.areaName || '', category: a.categoryName || '',
+    plot_size: size ? `${Math.round(size).toLocaleString('en-GB')} sqm` : '', amount: n.amount ? fmtK(n.amount) : '',
+    pay_by: n.payBy ? fmtDay(n.payBy) : '', notice_number: n.number || '', issue_date: n.issuedAt ? fmtDay(n.issuedAt) : ''
+  };
+}
+function fillNoticeText(text, v){
+  return esc(text || '').replace(/\{\{\s*([a-z_]+)\s*\}\}/g, (m, k) => k in v ? `<b>${esc(v[k])}</b>` : m).replace(/\n/g, '<br>');
+}
+// The whole printable page for a design and a set of values
+function noticeDocumentHtml(t, v, withPrintButton){
+  t = Object.assign({}, DEFAULT_NOTICE_TEMPLATE, t || {});
+  const lines = s => esc(s || '').replace(/\n/g, '<br>');
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(t.title)} ${esc(v.notice_number)}</title>
+  <style>
+    body{font-family:Arial,Helvetica,sans-serif; color:#111; margin:48px; font-size:14px; line-height:1.55;}
+    .top{display:flex; justify-content:space-between; align-items:flex-start; gap:24px; border-bottom:2px solid #111; padding-bottom:16px; margin-bottom:24px;}
+    .org{display:flex; gap:16px; align-items:center;} .org img{max-height:72px; max-width:120px;}
+    h1{font-size:22px; margin:0 0 2px;} .dept{font-size:14px; font-weight:bold; margin:0;} .addr{font-size:12px; color:#444; margin-top:4px;}
+    .ref{text-align:right; white-space:nowrap;} .title{font-size:18px; font-weight:bold; text-transform:uppercase; letter-spacing:.04em; text-align:center; margin:4px 0 20px;}
+    table{border-collapse:collapse; width:100%; margin:18px 0;} td{padding:8px 10px; border:1px solid #bbb; vertical-align:top;}
+    td:first-child{width:38%; background:#f4f4f4; font-weight:bold;} .amount{font-size:17px; font-weight:bold;}
+    h3{font-size:14px; margin:20px 0 6px;}
+    @media print{ body{margin:18mm;} .noprint{display:none;} }
+  </style></head><body>
+  <div class="top">
+    <div class="org">${t.logoUrl ? `<img src="${esc(t.logoUrl)}" alt="">` : ''}<div><h1>${esc(t.councilName)}</h1><p class="dept">${esc(t.departmentLine)}</p>
+      ${t.address || t.contacts ? `<div class="addr">${lines(t.address)}${t.address && t.contacts ? '<br>' : ''}${lines(t.contacts)}</div>` : ''}</div></div>
+    <div class="ref"><b>${esc(v.notice_number)}</b><br>Issued ${esc(v.issue_date)}</div>
+  </div>
+  <div class="title">${esc(t.title)}</div>
+  <p>${fillNoticeText(t.body, v)}</p>
+  ${t.showTable ? `<table>
+    <tr><td>Application form</td><td>${esc(v.form_number)}</td></tr>
+    <tr><td>Plot number</td><td>${esc(v.plot_number)}</td></tr>
+    <tr><td>Area</td><td>${esc(v.area)}</td></tr>
+    <tr><td>Plot category</td><td>${esc(v.category)}</td></tr>
+    <tr><td>Plot size</td><td>${esc(v.plot_size)}</td></tr>
+    <tr><td>Amount to pay</td><td class="amount">${esc(v.amount)}</td></tr>
+    <tr><td>Pay on or before</td><td><b>${esc(v.pay_by)}</b></td></tr>
+  </table>` : ''}
+  ${t.payment ? `<h3>Payment</h3><p>${fillNoticeText(t.payment, v)}</p>` : ''}
+  ${t.terms ? `<h3>Terms and conditions</h3><p>${fillNoticeText(t.terms, v)}</p>` : ''}
+  ${withPrintButton ? '<p class="noprint" style="margin-top:28px;"><button onclick="window.print()">Print</button></p>' : ''}
+  </body></html>`;
+}
+// Legal prints with the design that was published when the notice was issued
 function printDemandNotice(id){
   const a = state.applications.find(x => x.id === id);
   if(!a || !a.notice || !a.notice.number) return;
-  const n = a.notice, p = a.applicant || {};
+  // Version 0 or none: issued with the built-in design
+  const t = noticeTemplateById(a.notice.templateVersion) || DEFAULT_NOTICE_TEMPLATE;
   const w = window.open('', '_blank');
   if(!w){ alert('Allow pop-ups for this site to print the demand notice.'); return; }
-  w.document.write(`<!DOCTYPE html><html><head><title>Demand notice ${esc(n.number)}</title>
-  <style>
-    body{font-family:Arial,Helvetica,sans-serif; color:#111; margin:48px; font-size:14px; line-height:1.5;}
-    .top{display:flex; justify-content:space-between; align-items:flex-start; border-bottom:2px solid #111; padding-bottom:16px; margin-bottom:28px;}
-    h1{font-size:22px; margin:0 0 4px;} h2{font-size:16px; margin:0;}
-    table{border-collapse:collapse; width:100%; margin:18px 0;}
-    td{padding:9px 10px; border:1px solid #bbb; vertical-align:top;} td:first-child{width:38%; background:#f4f4f4; font-weight:bold;}
-    .amount{font-size:18px; font-weight:bold;}
-    .sign{margin-top:64px; display:flex; justify-content:space-between;} .sign div{width:40%; border-top:1px solid #111; padding-top:6px;}
-    @media print{ body{margin:24mm;} button{display:none;} }
-  </style></head><body>
-  <div class="top"><div><h1>Ndola City Council</h1><h2>Demand Notice</h2></div><div style="text-align:right;"><b>${esc(n.number)}</b><br>Issued ${fmtDay(n.issuedAt)}</div></div>
-  <p>To <b>${esc(p.fullName)}</b>, NRC ${esc(p.nrc)}${p.address ? `, ${esc(p.address)}` : ''}.</p>
-  <p>Following your successful interview for the plot below, you are required to pay the amount shown on or before the due date for the plot to be issued to you.</p>
-  <table>
-    <tr><td>Application form</td><td>${esc(a.serialNumber)}</td></tr>
-    <tr><td>Plot number</td><td>${esc(a.plotNumber)}</td></tr>
-    <tr><td>Area</td><td>${esc(a.areaName)}</td></tr>
-    <tr><td>Plot category</td><td>${esc(a.categoryName)}</td></tr>
-    <tr><td>Plot size</td><td>${a.sizeSqm} sqm</td></tr>
-    <tr><td>Amount to pay</td><td class="amount">${fmtK(n.amount)}</td></tr>
-    <tr><td>Pay on or before</td><td><b>${fmtDay(n.payBy)}</b></td></tr>
-  </table>
-  <p>Pay at the bank and bring the receipt with its transaction ID to the Legal Department. If payment is not made by the due date, this notice may be cancelled and the plot offered to another applicant.</p>
-  <div class="sign"><div>Legal Department</div><div>Date</div></div>
-  <p style="margin-top:32px;"><button onclick="window.print()">Print</button></p>
-  </body></html>`);
+  w.document.write(noticeDocumentHtml(t, noticeValues(a), true));
   w.document.close();
 }
 

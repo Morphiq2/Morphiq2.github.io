@@ -35,9 +35,11 @@ function renderLegalAreaList(){
 }
 
 // ---------- One area ----------
-// Three tabs so nothing is shown twice: Applications, Plots (map and list), Fees.
-let areaSection = ['applications','interviews','plots','fees'].includes(new URLSearchParams(location.search).get('tab')) ? new URLSearchParams(location.search).get('tab') : 'applications';
+// Two tabs, Applications and Plots. Fees and interview dates are set in one pop-up,
+// opened from the button next to Open for applications.
+let areaSection = new URLSearchParams(location.search).get('tab') === 'plots' ? 'plots' : 'applications';
 function setAreaSection(k){ areaSection = k; scheduleRender(); }
+let openFeesOnLoad = new URLSearchParams(location.search).get('fees') === '1';
 
 function renderLegalArea(area){
   const plots = state.plots.filter(p => p.areaId === area.id).sort((a,b) => a.plotNumber.localeCompare(b.plotNumber));
@@ -45,12 +47,10 @@ function renderLegalArea(area){
   const r = roundForArea(area.id);
   const open = isRoundOpen(r);
   const apps = state.applications.filter(a => a.areaId === area.id);
-  const feesSet = areaFee(area.id) !== null;
+  const needsSetting = areaFee(area.id) === null || interviewsMissing(area, r);
   const sections = [
     { k:'applications', label:'Applications', n: apps.length },
-    { k:'interviews',   label:'Interviews',   n: null, warn: interviewsMissing(area, r) },
-    { k:'plots',        label:'Plots',        n: plots.length },
-    { k:'fees',         label:'Fees',         n: null, warn: !feesSet }
+    { k:'plots',        label:'Plots',        n: plots.length }
   ];
   setMapView(area);
   shell(`
@@ -58,8 +58,11 @@ function renderLegalArea(area){
     <div class="topbar">
       <div><h1>${esc(area.name)}</h1>
         <p class="page-sub"><span class="status-dot ${open ? 'on' : ''}"></span>${r ? `${roundStatusText(r)} · up to ${r.limitPerPlot} applicants per plot` : 'Not opened for applications yet'}</p></div>
-      <div>${open ? `<button class="btn btn-ghost btn-sm" onclick="closeRound('${r.id}')">Close applications</button>`
-                  : `<button class="btn btn-primary btn-sm" onclick="openRoundModal('${area.id}')" ${count('available') ? '' : 'disabled title="No available plots"'}>Open for applications</button>`}</div>
+      <div class="btn-row" style="margin:0;">
+        <button class="btn btn-ghost btn-sm" onclick="openFeesInterviews('${area.id}')">Fees and interviews${needsSetting ? '<span class="btn-dot" title="Something still needs setting"></span>' : ''}</button>
+        ${open ? `<button class="btn btn-ghost btn-sm" onclick="closeRound('${r.id}')">Close applications</button>`
+               : `<button class="btn btn-primary btn-sm" onclick="openRoundModal('${area.id}')" ${count('available') ? '' : 'disabled title="No available plots"'}>Open for applications</button>`}
+      </div>
     </div>
     <div class="stats-row">
       ${statCard(plots.length, 'Plots')}
@@ -68,14 +71,27 @@ function renderLegalArea(area){
       ${statCard(apps.length, 'Applicants')}
     </div>
     <div class="page-tabs">
-      ${sections.map(t => `<button class="page-tab ${areaSection === t.k ? 'active' : ''}" onclick="setAreaSection('${t.k}')">${t.label}${t.n !== null ? `<span class="n">${t.n}</span>` : ''}${t.warn ? '<span class="warn">Not set</span>' : ''}</button>`).join('')}
+      ${sections.map(t => `<button class="page-tab ${areaSection === t.k ? 'active' : ''}" onclick="setAreaSection('${t.k}')">${t.label}<span class="n">${t.n}</span></button>`).join('')}
     </div>
-    ${areaSection === 'plots' ? areaPlotsHtml(area, plots, r)
-      : areaSection === 'interviews' ? areaInterviewsHtml(area, plots, r)
-      : areaSection === 'fees' ? `<div style="max-width:720px;">${areaFeesPanelHtml(area)}</div>`
-      : areaApplicationsPanelHtml(area)}
+    ${areaSection === 'plots' ? areaPlotsHtml(area, plots, r) : areaApplicationsPanelHtml(area)}
   `);
   if(areaSection === 'plots'){ renderAreaShapes(null); renderPlotShapesOnMap(); }
+  if(openFeesOnLoad){ openFeesOnLoad = false; openFeesInterviews(area.id); }
+}
+
+// Fees and interview dates together, in one pop-up that stays up to date
+function openFeesInterviews(areaId){
+  const area = areaById(areaId);
+  if(!area) return;
+  const plots = state.plots.filter(p => p.areaId === area.id);
+  const r = roundForArea(area.id);
+  openModal(`
+    <div class="modal-head"><h2>Fees and interviews</h2><button class="x" onclick="closeModal()" title="Close">✕</button></div>
+    <p class="sub">${esc(area.name)}</p>
+    <div class="modal-section">${areaFeesPanelHtml(area)}</div>
+    <div class="modal-section">${areaInterviewsHtml(area, plots, r)}</div>
+  `, 'xwide');
+  modalRefresher = () => openFeesInterviews(areaId);
 }
 
 // ---------- Interview dates, one range per category ----------
@@ -139,25 +155,37 @@ function saveInterviewDates(roundId){
   });
 }
 
-// Map on the left, the list of plots on the right
+// The map across the full width, with the plots listed underneath
 function areaPlotsHtml(area, plots, r){
   return `
-    <div class="layout-map">
-      ${mapPanelHtml('Map', 'Click a plot for its applicants', true)}
-      <div class="panel">
-        <div class="panel-head"><h2>Plots</h2></div>
-        ${plots.length === 0 ? '<div class="empty-note">No plots in this area.</div>' : plots.map(p => {
+    ${mapPanelHtml('Map', 'Click a plot for its applicants', true, '', 'tall')}
+    <div class="panel">
+      <div class="panel-head"><h2>Plots</h2></div>
+      <table class="clean-table">
+        <thead><tr><th>Plot no.</th><th>Name</th><th>Category</th><th>Size</th><th>Applicants</th><th>Status</th></tr></thead>
+        <tbody>${plots.length === 0 ? '<tr class="empty-row"><td colspan="6">No plots in this area.</td></tr>' : plots.map(p => {
           const n = plotApplications(p, r).length;
-          return `<div class="list-row" style="cursor:pointer;" onclick="openPlotModal('${p.id}')">
-            <div><span class="code">${esc(p.plotNumber)}</span><div class="muted-sm" style="margin-top:5px;">${esc(p.categoryName)} · ${r ? `${n} of ${r.limitPerPlot} applicants` : 'no applications yet'}</div></div>
-            ${plotPill(p.status)}
-          </div>`;
-        }).join('')}
-      </div>
+          return `<tr onclick="openPlotModal('${p.id}')">
+            <td class="strong">${esc(p.plotNumber)}</td>
+            <td>${esc(p.name || '—')}</td>
+            <td>${catTag(p.categoryName)}</td>
+            <td>${p.sizeSqm ? fmtSqm(p.sizeSqm) : '—'}</td>
+            <td>${r ? `${n} of ${r.limitPerPlot}` : '—'}</td>
+            <td>${plotPill(p.status)}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
     </div>`;
 }
 
 // ---------- Applications in this area ----------
+// The blank form IT uploaded, for printing and handing to applicants
+function applicationFormLinkHtml(){
+  const d = state.documents.find(x => x.id === 'legalApplicationForm');
+  return d && d.current
+    ? `<a class="btn btn-ghost btn-sm" href="${esc(d.current.url)}" target="_blank" rel="noopener" title="Version ${d.current.version} · ${esc(d.current.name)}">Application form</a>`
+    : '<button class="btn btn-ghost btn-sm" disabled title="IT has not uploaded the application form yet">Application form</button>';
+}
 let areaAppTab = 'all';
 let areaAppSearch = '';
 function areaAppsList(areaId){
@@ -181,6 +209,7 @@ function areaApplicationsPanelHtml(area){
         </div>
         <div class="log-filters">
           <input id="areaAppSearch" class="search-input" type="text" placeholder="Search applications" value="${esc(areaAppSearch)}" oninput="setAreaAppSearch(this.value)">
+          ${applicationFormLinkHtml()}
           <button class="btn btn-primary btn-sm" onclick="openNewApplication(null, '${area.id}')" ${open ? '' : 'disabled title="Open the area for applications first"'}>New application</button>
         </div>
       </div>

@@ -24,6 +24,8 @@ const MAP_REGION_NAME = 'the Copperbelt';
 firebase.initializeApp(firebaseConfig);
 const auth = firebase.auth();
 const db = firebase.firestore();
+// File storage is loaded only on pages that upload files (IT's Legal department page)
+const storage = firebase.storage ? firebase.storage() : null;
 // Keep a local copy of the data in the browser so each page opens quickly
 if(db.enablePersistence) db.enablePersistence({ synchronizeTabs: true }).catch(() => {});
 

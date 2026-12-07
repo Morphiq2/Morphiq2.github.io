@@ -94,7 +94,7 @@ function openPlotModal(id){
     ${apps.length ? `<div style="border:1px solid var(--border); border-radius:10px; padding:0 14px;">${apps.map(a => `
       <div class="list-row" style="cursor:pointer;" onclick="openApplication('${a.id}')">
         <div><div class="t">${esc(applicantName(a))}</div><div class="muted-sm">${esc(a.serialNumber)} · NRC ${esc((a.applicant || {}).nrc)}</div></div>
-        ${stagePill(a.stage)}
+        ${appStagePill(a)}
       </div>`).join('')}</div>` : '<div class="empty-note">No applications for this plot in the current round.</div>'}
     ${canApply ? `<div class="btn-row"><button class="btn btn-primary" onclick="openNewApplication('${p.id}')">New application for this plot</button></div>` : ''}
   `, true);
@@ -154,7 +154,7 @@ function submitNewApplication(){
   if(plotApplications(p, r).length >= r.limitPerPlot){ alert('This plot has reached its limit of applicants.'); return; }
   if(plotApplications(p, r).some(a => (a.applicant || {}).nrc === nrc)){ alert('This applicant has already applied for this plot.'); return; }
   const fee = areaFee(p.areaId);
-  if(fee === null){ alert(`Set the application fee for ${p.areaName} first, on its page under Areas.`); return; }
+  if(fee === null){ alert(`Set the application fee for ${p.areaName} first, under Fees and interviews on its page under Areas.`); return; }
   withBusy(async () => {
     const serialNumber = await nextNumber('applications', 'FRM-');
     const now = new Date().toISOString();
@@ -216,7 +216,9 @@ function legalActionHtml(a){
       const period = interviewPeriodFor(a);
       if(!period) return box('Interview', `
         <p style="font-size:13.5px; margin-bottom:12px;">Interview dates for <b>${esc(a.categoryName)}</b> in ${esc(a.areaName)} have not been set yet.</p>
-        <div class="btn-row"><a class="btn btn-primary" href="legalAreas.html?area=${a.areaId}&tab=interviews">Set interview dates</a></div>`);
+        <div class="btn-row">${typeof openFeesInterviews === 'function'
+          ? `<button class="btn btn-primary" onclick="closeModal(); openFeesInterviews('${a.areaId}')">Set interview dates</button>`
+          : `<a class="btn btn-primary" href="legalAreas.html?area=${a.areaId}&fees=1">Set interview dates</a>`}</div>`);
       return box('Interview', `
         <div class="fee-line"><span>Interviews for ${esc(a.categoryName)}</span><strong>${periodText(period)}</strong></div>
         <div class="btn-row">
@@ -295,7 +297,7 @@ function issueNotice(id){
   const plot = state.plots.find(p => p.id === a.plotId);
   const amount = plot ? noticeAmountFor(plot) : null;
   if(!payBy || payBy < todayStr()){ alert('Choose the date the applicant must pay by.'); return; }
-  if(amount === null){ alert(`Set the demand notice amount for ${a.categoryName} in ${a.areaName} first, on its page under Areas.`); return; }
+  if(amount === null){ alert(`Set the demand notice amount for ${a.categoryName} in ${a.areaName} first, under Fees and interviews on its page under Areas.`); return; }
   if(!confirm(`Select ${applicantName(a)} for ${a.plotNumber} and issue a demand notice for ${fmtK(amount)}?`)) return;
   withBusy(async () => {
     const number = await nextNumber('notices', 'DN-');
@@ -310,7 +312,7 @@ function issueNotice(id){
       t.update(appRef, {
         ...(fromStage === 'interview' ? { interviewResult:'selected', interviewRecordedAt: now, interviewRecordedBy: currentUser.username } : {}),
         selectedFromWaitingList: fromStage === 'waiting',
-        notice: { number, amount, payBy, issuedAt: now, issuedBy: currentUser.username, status:'unpaid' },
+        notice: { number, amount, payBy, issuedAt: now, issuedBy: currentUser.username, status:'unpaid', templateVersion: publishedNoticeVersion() },
         stage: 'notice', updatedAt: now
       });
       t.update(plotRef, { status:'offered' });

@@ -1,5 +1,6 @@
 // IT — One department: its staff, online status and the add-user form.
-// Opened as itDepartment.html?dept=<role>
+// Opened as itDepartment.html?dept=<role>. The Legal department also has tabs for the
+// application form and the demand notice design (see itLegalDocuments.js).
 
 // The department shown comes from the address, e.g. ?dept=legal
 let selectedDept = new URLSearchParams(location.search).get('dept');
@@ -50,6 +51,16 @@ function renderDepartmentDetail(){
       </div>
       <span class="timestamp">${fmtDate(new Date().toISOString())}</span>
     </div>
+    ${selectedDept === 'legal' ? legalDocTabsHtml() : ''}
+    ${selectedDept === 'legal' && deptTab === 'form' ? applicationFormTabHtml()
+      : selectedDept === 'legal' && deptTab === 'notice' ? noticeDesignerHtml()
+      : staffTabHtml(m, c)}
+  `);
+  if(selectedDept === 'legal' && deptTab === 'notice') refreshNoticePreview();
+}
+
+function staffTabHtml(m, c){
+  return `
     <div class="stats-row">
       <div class="stat-card"><div class="n">${c.total}</div><div class="l">Total users</div></div>
       <div class="stat-card"><div class="n">${c.active}</div><div class="l">Active accounts</div></div>
@@ -75,8 +86,7 @@ function renderDepartmentDetail(){
         <button class="btn btn-primary btn-full" onclick="createUser()">Add user</button>
         <p class="field-hint">The user signs in with the generated username and this password, and can change the password after signing in.</p>
       </div>
-    </div>
-  `);
+    </div>`;
 }
 
 function slugFromName(fullName){

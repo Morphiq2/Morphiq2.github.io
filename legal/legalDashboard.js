@@ -4,7 +4,11 @@
 function legalTask(a){
   switch(a.stage){
     case 'fee_rejected':    return { t:'Re-enter fee transaction ID', tone:'red' };
-    case 'interview':       return interviewPeriodFor(a) ? { t:'Record interview result', tone:'blue' } : { t:'Set interview dates', tone:'blue' };
+    case 'interview': {
+      const p = interviewPeriodFor(a);
+      if(!p) return { t:'Set interview dates', tone:'blue' };
+      return todayStr() >= p.from ? { t:'Record results', tone:'blue' } : { t:`Interview from ${fmtDay(p.from)}`, tone:'grey' };
+    }
     case 'notice':          return { t:'Enter payment transaction ID', tone:'amber' };
     case 'notice_rejected': return { t:'Re-enter payment ID', tone:'red' };
     case 'ready':           return { t:'Issue plot', tone:'green' };
