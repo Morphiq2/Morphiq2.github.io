@@ -66,30 +66,18 @@ function render(){
   else app.innerHTML = listHtml();
 }
 
-function formLinkHtml(){
-  return `<button class="btn ghost" type="button" onclick="printPaperForm(data.form)">Print the paper form</button>`;
-}
-
 function listHtml(){
   const open = openAreas();
   return `
-    <section class="hero">
-      <h1>Apply for a plot</h1>
-      <p>These areas are open for applications. Choose an area, pick a plot and apply online. A non-refundable application fee is paid at the bank before applying.</p>
-      ${formLinkHtml()}
-    </section>
+    <h1>Apply for a plot</h1>
+    <p class="lead">Choose an area, then a plot. Pay the application fee at the bank before you apply.</p>
     ${open.length === 0 ? '<div class="notice">No areas are open for applications at the moment. Please check again later.</div>' : `
-    <div class="cards">
+    <div class="list">
       ${open.map(({ area, round }) => {
-        const n = plotsFor(area.id).length, fee = feeFor(area.id);
-        return `<a class="card" href="#/area/${area.id}">
-          <h2>${esc(area.name)}</h2>
-          <dl>
-            <dt>Plots available</dt><dd>${n}</dd>
-            <dt>Application fee</dt><dd>${fee !== null ? fmtK(fee) : '—'}</dd>
-            <dt>Closing date</dt><dd>${fmtDay(round.deadline)}</dd>
-          </dl>
-          <span class="go">View plots →</span>
+        const n = plotsFor(area.id).length;
+        return `<a class="row" href="#/area/${area.id}">
+          <div><b>${esc(area.name)}</b><span>${n} plot${n === 1 ? '' : 's'} · closes ${fmtDay(round.deadline)}</span></div>
+          <i>›</i>
         </a>`;
       }).join('')}
     </div>`}`;
@@ -100,21 +88,16 @@ function areaHtml(id){
   if(!x) return `<div class="notice">This area is not open for applications. <a href="#/">See open areas</a></div>`;
   const plots = plotsFor(id), fee = feeFor(id);
   return `
-    <a class="back" href="#/">← All open areas</a>
-    <section class="hero small">
-      <h1>${esc(x.area.name)}</h1>
-      <p>Applications close on <b>${fmtDay(x.round.deadline)}</b>. Application fee: <b>${fee !== null ? fmtK(fee) : 'to be confirmed'}</b>, non-refundable.</p>
-    </section>
-    <div class="panel">
-      <table>
-        <thead><tr><th>Plot no.</th><th>Category</th><th>Size</th><th></th></tr></thead>
-        <tbody>${plots.length === 0 ? '<tr class="empty"><td colspan="4">No plots are available in this area at the moment.</td></tr>' : plots.map(p => `
-          <tr><td><b>${esc(p.plotNumber)}</b>${p.name ? `<div class="sub">${esc(p.name)}</div>` : ''}</td>
-            <td><span class="tag">${esc(p.categoryName)}</span></td>
-            <td>${p.sizeSqm ? fmtSqm(p.sizeSqm) : '—'}</td>
-            <td class="right"><a class="btn" href="#/apply/${p.id}">Apply</a></td></tr>`).join('')}</tbody>
-      </table>
-    </div>`;
+    <a class="back" href="#/">‹ Back</a>
+    <h1>${esc(x.area.name)}</h1>
+    <p class="lead">Closes ${fmtDay(x.round.deadline)} · Application fee ${fee !== null ? fmtK(fee) : 'to be confirmed'}</p>
+    ${plots.length === 0 ? '<div class="notice">No plots are available in this area at the moment.</div>' : `
+    <div class="list">
+      ${plots.map(p => `<a class="row" href="#/apply/${p.id}">
+        <div><b>${esc(p.plotNumber)}</b><span>${esc(p.categoryName)}${p.sizeSqm ? ` · ${fmtSqm(p.sizeSqm)}` : ''}</span></div>
+        <em>Apply</em>
+      </a>`).join('')}
+    </div>`}`;
 }
 
 function applyHtml(plotId){
@@ -122,33 +105,29 @@ function applyHtml(plotId){
   const x = p && openAreas().find(o => o.area.id === p.areaId);
   if(!p || !x || p.status !== 'available') return `<div class="notice">This plot is not open for applications. <a href="#/">See open areas</a></div>`;
   const fee = feeFor(p.areaId);
+  const fields = data.form.sections.flatMap(s => s.fields);
   return `
-    <a class="back" href="#/area/${p.areaId}">← ${esc(x.area.name)}</a>
-    <section class="hero small">
-      <h1>Apply for ${esc(p.plotNumber)}</h1>
-      <p>${esc(x.area.name)} · ${esc(p.categoryName)}${p.sizeSqm ? ` · ${fmtSqm(p.sizeSqm)}` : ''}</p>
-    </section>
-    <form class="panel form" onsubmit="submitApplication(event, '${p.id}')">
-      ${formFieldsHtml(data.form, 'f_')}
-      <h3>Application fee</h3>
-      <div class="fee"><span>Application fee (non-refundable)</span><b>${fee !== null ? fmtK(fee) : 'To be confirmed'}</b></div>
-      <label>Bank transaction ID from your receipt<input id="fTx" required maxlength="50"></label>
+    <a class="back" href="#/area/${p.areaId}">‹ Back</a>
+    <h1>Apply for ${esc(p.plotNumber)}</h1>
+    <p class="lead">${esc(x.area.name)} · ${esc(p.categoryName)}${p.sizeSqm ? ` · ${fmtSqm(p.sizeSqm)}` : ''}</p>
+    <form class="form" onsubmit="submitApplication(event, '${p.id}')">
+      ${fields.map(f => `<label>${esc(f.label)}${f.required ? '' : ' <small>(optional)</small>'}${formInputHtml(f, 'f_')}</label>`).join('')}
+      <label>Bank transaction ID <small>${fee !== null ? `(fee ${fmtK(fee)})` : ''}</small><input id="fTx" required maxlength="50" placeholder="From your bank receipt"></label>
       <label class="check"><input id="fConsent" type="checkbox" required> ${esc(data.form.declaration || 'I confirm the details above are true.')}</label>
-      <button class="btn big" type="submit" id="fSubmit">Submit application</button>
-      <p class="hint">The Council checks your payment and details before accepting the application. Keep your bank receipt.</p>
+      <button class="btn" type="submit" id="fSubmit">Submit application</button>
     </form>`;
 }
 
 let lastRef = null;
 function doneHtml(){
   return `
-    <section class="hero done">
+    <section class="done">
       <div class="tick">✓</div>
       <h1>Application submitted</h1>
-      <p>Your reference number is</p>
+      <p>Your reference number</p>
       <div class="ref">${esc(lastRef)}</div>
-      <p>Write it down and keep your bank receipt. The Council will review your application and contact you on the phone number you gave.</p>
-      <a class="btn ghost" href="#/">Back to open areas</a>
+      <p>Keep it with your bank receipt. The Council will contact you on the phone number you gave.</p>
+      <a class="btn ghost" href="#/">Done</a>
     </section>`;
 }
 
