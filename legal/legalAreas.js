@@ -37,7 +37,7 @@ function renderLegalAreaList(){
 // ---------- One area ----------
 // Two tabs, Applications and Plots. Fees and interview dates are set in one pop-up,
 // opened from the button next to Open for applications.
-let areaSection = new URLSearchParams(location.search).get('tab') === 'plots' ? 'plots' : 'applications';
+let areaSection = ['plots','online'].includes(new URLSearchParams(location.search).get('tab')) ? new URLSearchParams(location.search).get('tab') : 'applications';
 function setAreaSection(k){ areaSection = k; scheduleRender(); }
 let openFeesOnLoad = new URLSearchParams(location.search).get('fees') === '1';
 
@@ -50,6 +50,7 @@ function renderLegalArea(area){
   const needsSetting = areaFee(area.id) === null || interviewsMissing(area, r);
   const sections = [
     { k:'applications', label:'Applications', n: apps.length },
+    { k:'online',       label:'Online',       n: newOnlineSubmissions(area.id).length, hot: newOnlineSubmissions(area.id).length > 0 },
     { k:'plots',        label:'Plots',        n: plots.length }
   ];
   setMapView(area);
@@ -71,9 +72,9 @@ function renderLegalArea(area){
       ${statCard(apps.length, 'Applicants')}
     </div>
     <div class="page-tabs">
-      ${sections.map(t => `<button class="page-tab ${areaSection === t.k ? 'active' : ''}" onclick="setAreaSection('${t.k}')">${t.label}<span class="n">${t.n}</span></button>`).join('')}
+      ${sections.map(t => `<button class="page-tab ${areaSection === t.k ? 'active' : ''}" onclick="setAreaSection('${t.k}')">${t.label}<span class="n ${t.hot ? 'hot' : ''}">${t.n}</span></button>`).join('')}
     </div>
-    ${areaSection === 'plots' ? areaPlotsHtml(area, plots, r) : areaApplicationsPanelHtml(area)}
+    ${areaSection === 'plots' ? areaPlotsHtml(area, plots, r) : areaSection === 'online' ? onlinePanelHtml(area, r) : areaApplicationsPanelHtml(area)}
   `);
   if(areaSection === 'plots'){ renderAreaShapes(null); renderPlotShapesOnMap(); }
   if(openFeesOnLoad){ openFeesOnLoad = false; openFeesInterviews(area.id); }
@@ -155,6 +156,104 @@ function saveInterviewDates(roundId){
   });
 }
 
+// ---------- Online applications from the public page ----------
+// Each one waits here until Legal accepts it (it then becomes a normal application with a
+// form number, and Finance checks its transaction ID) or rejects it.
+let onlineFilter = 'new';
+function setOnlineFilter(f){ onlineFilter = f; scheduleRender(); }
+function onlinePanelHtml(area, r){
+  const all = state.publicApplications.filter(s => s.areaId === area.id).sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || ''));
+  const tabs = [['new', 'Waiting'], ['accepted', 'Accepted'], ['rejected', 'Rejected']];
+  const list = all.filter(s => s.status === onlineFilter);
+  return `
+    <div class="panel">
+      <div class="panel-head">
+        <div class="tabs">${tabs.map(([k, l]) => `<button class="tab ${onlineFilter === k ? 'active' : ''}" onclick="setOnlineFilter('${k}')">${l}<span class="n">${all.filter(s => s.status === k).length}</span></button>`).join('')}</div>
+        <span class="hint">Sent from the public application page</span>
+      </div>
+      <table class="clean-table">
+        <thead><tr><th>Reference</th><th>Applicant</th><th>Plot</th><th>Fee transaction ID</th><th>Sent</th><th></th></tr></thead>
+        <tbody>${list.length === 0 ? `<tr class="empty-row"><td colspan="6">${onlineFilter === 'new' ? 'No online applications waiting.' : 'None.'}</td></tr>` : list.map(s => {
+          const p = s.applicant || {};
+          return `<tr class="static-row">
+            <td class="strong">${esc(s.ref)}</td>
+            <td><div class="strong-line">${esc(p.fullName)}</div><div class="sub-line">NRC ${esc(p.nrc)} · ${esc(p.phone || '')}</div></td>
+            <td>${esc(s.plotNumber)}</td>
+            <td>${esc(s.feeTxId)}</td>
+            <td>${fmtDay(s.submittedAt)}</td>
+            <td style="text-align:right; white-space:nowrap;">
+              <button class="btn btn-ghost btn-sm" onclick="openOnlineSubmission('${s.id}')">View</button>
+              ${s.status === 'new' ? `<button class="btn btn-approve btn-sm" onclick="acceptOnline('${s.id}')">Accept</button>
+                <button class="btn btn-reject btn-sm" onclick="rejectOnline('${s.id}')">Reject</button>`
+                : s.status === 'accepted' && s.applicationId ? `<button class="btn btn-ghost btn-sm" onclick="openApplication('${s.applicationId}')">${esc(s.serialNumber || 'Application')}</button>`
+                : `<span class="sub-line" title="${esc(s.rejectReason || '')}">Rejected</span>`}
+            </td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+    </div>`;
+}
+function openOnlineSubmission(id){
+  const s = state.publicApplications.find(x => x.id === id);
+  if(!s) return;
+  openModal(`
+    <div class="modal-head"><div><span class="code lg">${esc(s.ref)}</span><h2 style="margin-top:8px;">${esc(s.applicant.fullName)}</h2>
+      <p class="sub">NRC ${esc(s.applicant.nrc)}${s.applicant.phone ? ` · ${esc(s.applicant.phone)}` : ''}${s.applicant.address ? ` · ${esc(s.applicant.address)}` : ''}</p></div>
+      <button class="x" onclick="closeModal()" title="Close">✕</button></div>
+    <dl class="detail-list" style="margin:16px 0;">
+      <dt>Plot</dt><dd>${esc(s.plotNumber)} · ${esc(s.areaName)}</dd>
+      <dt>Sent</dt><dd>${fmtDate(s.submittedAt)}</dd>
+      <dt>Fee transaction ID</dt><dd>${esc(s.feeTxId)}</dd>
+      ${applicantExtraHtml(s)}
+      ${s.status === 'rejected' ? `<dt>Rejected</dt><dd>${esc(s.rejectReason || '')} <span class="sub-line">${fmtDay(s.handledAt)} · ${esc(s.handledBy)}</span></dd>` : ''}
+    </dl>
+    ${s.status === 'new' ? `<div class="btn-row"><button class="btn btn-approve" onclick="acceptOnline('${s.id}')">Accept</button><button class="btn btn-reject" onclick="rejectOnline('${s.id}')">Reject</button></div>` : ''}
+  `, true);
+}
+// Accepting creates a normal application, checked the same way as a paper one
+function acceptOnline(id){
+  const s = state.publicApplications.find(x => x.id === id);
+  if(!s || s.status !== 'new') return;
+  const p = state.plots.find(x => x.id === s.plotId);
+  const r = state.rounds.find(x => x.id === s.roundId);
+  if(!p || !r){ alert('The plot or the round of applications no longer exists. Reject this application.'); return; }
+  if(p.status !== 'available'){ alert(`${p.plotNumber} is no longer available. Reject this application.`); return; }
+  if((s.submittedAt || '').slice(0, 10) > r.deadline){ alert('This was sent after applications closed. Reject this application.'); return; }
+  if(plotApplications(p, r).length >= r.limitPerPlot){ alert(`${p.plotNumber} has reached its limit of applicants. Reject this application.`); return; }
+  if(plotApplications(p, r).some(a => (a.applicant || {}).nrc === s.applicant.nrc)){ alert('This applicant has already applied for this plot. Reject this application.'); return; }
+  const fee = areaFee(p.areaId);
+  if(fee === null){ alert(`Set the application fee for ${p.areaName} first, under Fees and interviews.`); return; }
+  if(!confirm(`Accept ${s.ref} from ${s.applicant.fullName} for ${p.plotNumber}? It gets a form number and Finance checks the transaction ID.`)) return;
+  withBusy(async () => {
+    const serialNumber = await nextNumber('applications', 'FRM-');
+    const now = new Date().toISOString();
+    const ref = await db.collection('applications').add({
+      serialNumber, roundId: r.id, plotId: p.id, plotNumber: p.plotNumber,
+      areaId: p.areaId, areaName: p.areaName, categoryId: p.categoryId, categoryName: p.categoryName, sizeSqm: p.sizeSqm,
+      applicant: s.applicant, ...(Array.isArray(s.formAnswers) ? { formAnswers: s.formAnswers, formVersion: s.formVersion || 0 } : { development: s.development || {} }),
+      appFee: { amount: fee, txId: s.feeTxId, status:'pending', enteredAt: now, enteredBy: currentUser.username },
+      stage: 'fee_check', submittedAt: s.submittedAt, submittedBy: currentUser.username, updatedAt: now,
+      source: 'online', onlineRef: s.ref
+    });
+    await db.collection('publicApplications').doc(id).update({ status:'accepted', applicationId: ref.id, serialNumber, handledAt: now, handledBy: currentUser.username });
+    await log('Online application accepted', `${s.ref} → ${serialNumber} · ${s.applicant.fullName} · ${p.plotNumber}`);
+    closeModal();
+  });
+}
+function rejectOnline(id){
+  const s = state.publicApplications.find(x => x.id === id);
+  if(!s || s.status !== 'new') return;
+  const reason = prompt(`Why is ${s.ref} from ${s.applicant.fullName} being rejected?`);
+  if(reason === null) return;
+  if(!reason.trim()){ alert('Enter a reason.'); return; }
+  withBusy(async () => {
+    const now = new Date().toISOString();
+    await db.collection('publicApplications').doc(id).update({ status:'rejected', rejectReason: reason.trim(), handledAt: now, handledBy: currentUser.username });
+    await log('Online application rejected', `${s.ref} · ${s.applicant.fullName} · ${reason.trim()}`);
+    closeModal();
+  });
+}
+
 // The map across the full width, with the plots listed underneath
 function areaPlotsHtml(area, plots, r){
   return `
@@ -179,12 +278,10 @@ function areaPlotsHtml(area, plots, r){
 }
 
 // ---------- Applications in this area ----------
-// The blank form IT uploaded, for printing and handing to applicants
+// The blank form, built from the design IT published, for printing and handing to applicants
 function applicationFormLinkHtml(){
-  const d = state.documents.find(x => x.id === 'legalApplicationForm');
-  return d && d.current
-    ? `<a class="btn btn-ghost btn-sm" href="${esc(d.current.url)}" target="_blank" rel="noopener" title="Version ${d.current.version} · ${esc(d.current.name)}">Application form</a>`
-    : '<button class="btn btn-ghost btn-sm" disabled title="IT has not uploaded the application form yet">Application form</button>';
+  const v = publishedFormVersion();
+  return `<button class="btn btn-ghost btn-sm" onclick="printPaperForm(publishedFormDesign())" title="${v ? 'Version ' + v : 'Built-in form'}">Print application form</button>`;
 }
 let areaAppTab = 'all';
 let areaAppSearch = '';

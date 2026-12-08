@@ -713,3 +713,45 @@ a.btn{text-decoration:none;}
 .modal-section .panel{border:1px solid var(--border); box-shadow:none; margin:0;}
 .btn-dot{display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--pending); margin-left:7px; vertical-align:middle;}
 .geo-map-slot.tall{height:calc(100vh - 260px); min-height:520px;}
+
+.form-section{font-size:12.5px; font-weight:600; text-transform:uppercase; letter-spacing:.05em; color:var(--ink-muted); margin:18px 0 10px; padding-top:14px; border-top:1px solid var(--border);}
+.form-section:first-of-type{border-top:none; padding-top:0; margin-top:6px;}
+.form-row-3{display:grid; grid-template-columns:1fr 90px 1fr; gap:12px;}
+.form-field textarea{width:100%; font:inherit; font-size:14px; padding:10px 12px; border:1px solid var(--border-strong); border-radius:8px; resize:vertical;}
+.modal-box.wide{max-height:calc(100vh - 48px); overflow:auto;}
+
+.page-tab .n.hot{background:#FFFAEB; color:var(--pending); font-weight:600;}
+
+/* Application form designer (IT) */
+.fd-section{border:1px solid var(--border); border-radius:var(--radius); padding:12px; margin:0 0 12px; background:#FAFBFC;}
+.fd-section-head{display:flex; align-items:center; gap:8px; margin-bottom:10px;}
+.fd-section-title{flex:1; font-weight:600; font-size:14px; padding:7px 10px; border:1px solid transparent; border-radius:8px; background:transparent; color:var(--ink);}
+.fd-section-title:hover, .fd-section-title:focus{border-color:var(--border-strong); background:#fff; outline:none;}
+.fd-field{background:#fff; border:1px solid var(--border); border-radius:8px; padding:8px; margin-bottom:8px;}
+.fd-field-main{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+.fd-field input.fd-label{flex:1 1 100%; min-width:0; padding:7px 10px; border:1px solid var(--border-strong); border-radius:8px; font-size:13.5px;}
+.fd-field select{padding:7px 8px; border:1px solid var(--border-strong); border-radius:8px; font-size:13px; background:#fff;}
+.fd-req{display:flex; align-items:center; gap:5px; font-size:12.5px; color:var(--ink-muted); white-space:nowrap;}
+.fd-tools{display:flex; align-items:center; gap:4px; margin-left:auto;}
+.fd-tools .icon-btn{width:28px; height:28px; border:1px solid var(--border); border-radius:6px; background:#fff; color:var(--ink-muted); cursor:pointer; font-size:13px; line-height:1; padding:0;}
+.fd-tools .icon-btn:hover{background:#F3F4F6; color:var(--ink);}
+.fd-tools .icon-btn.danger:hover{background:#FEF2F2; color:var(--rejected); border-color:#FECACA;}
+.fd-lock{font-size:11.5px; color:var(--ink-soft); padding:0 6px; white-space:nowrap;}
+.fd-options{width:100%; margin-top:8px; padding:7px 10px; border:1px solid var(--border-strong); border-radius:8px; font:inherit; font-size:13px; resize:vertical;}
+.form-preview{max-height:calc(100vh - 220px); overflow:auto;}
+.af-preview{padding:4px 6px;}
+.af-head{text-align:center; border-bottom:2px solid var(--ink); padding-bottom:10px; margin-bottom:14px;}
+.af-council{font-size:17px; font-weight:700;} .af-dept{font-size:13px; font-weight:600; color:var(--ink-muted);}
+.af-title{text-align:center; text-transform:uppercase; letter-spacing:.04em; font-weight:700; margin-bottom:6px;}
+.af-intro{text-align:center; color:var(--ink-muted); font-size:13px; margin:0 0 10px;}
+.af-decl{font-size:13px; color:var(--ink-muted); border:1px solid var(--border); border-radius:8px; padding:10px 12px; margin-top:16px;}
+/* The form as filled in (Legal's New application, the public page and the preview) */
+h3.af-section{font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--ink-muted); border-bottom:1px solid var(--border); padding-bottom:6px; margin:18px 0 10px;}
+.af-grid{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:10px 14px;}
+.af-field{display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:500; color:#374151;}
+.af-field.wide{grid-column:1 / -1;}
+.af-field input, .af-field select, .af-field textarea{width:100%; padding:9px 12px; border:1px solid var(--border-strong); border-radius:8px; font:inherit; font-size:14px; color:var(--ink); background:#fff;}
+.af-field input:disabled, .af-field select:disabled, .af-field textarea:disabled{background:#F9FAFB;}
+.af-field input:focus, .af-field select:focus, .af-field textarea:focus{outline:none; border-color:var(--primary); box-shadow:0 0 0 3px rgba(20,83,45,0.12);}
+.af-req{color:var(--rejected); font-style:normal;}
+@media (max-width:640px){ .af-grid{grid-template-columns:1fr;} }

@@ -1,5 +1,5 @@
-// Planning — Dashboard page: totals, area progress, what to do next
-// and recent activity. View only: areas and plots are cut on the Areas and categories page.
+// Planning — Dashboard page: totals, and a table with two tabs: areas and recent activity.
+// View only: areas are drawn and plots cut on the Map page.
 
 function openPlanningArea(id){ location.href = 'planningAreas.html?area=' + encodeURIComponent(id); }
 const plotsIn = id => state.plots.filter(p => p.areaId === id);
@@ -45,21 +45,22 @@ function areasTableHtml(){
   </table>`;
 }
 
-function tasksHtml(tasks){
-  if(tasks.length === 0) return '<div class="side-empty">Nothing to do. Every area has been handed to Legal.</div>';
-  return tasks.map(t => `<a class="side-row" href="${t.href}">
-      <div style="min-width:0;"><div class="strong-line">${esc(t.a.name)}</div></div>
-      <span class="soft-pill ${t.tone}">${t.text}</span>
-    </a>`).join('');
-}
+// Recent Planning activity as a table
 function recentPlanningHtml(){
-  const items = state.activityLog.filter(i => i.dept === DEPT_META.lands.label).slice(0, 5);
-  if(items.length === 0) return '<div class="side-empty">No activity yet.</div>';
-  return items.map(i => `<div class="side-row">
-      <div style="min-width:0;"><div class="strong-line">${esc(i.action)}</div><div class="sub-line ellipsis">${esc(i.detail || '')}</div></div>
-      <span class="sub-line" style="white-space:nowrap;">${fmtRelative(i.ts)}</span>
-    </div>`).join('');
+  const items = state.activityLog.filter(i => i.dept === DEPT_META.lands.label).slice(0, 15);
+  return `<table class="clean-table">
+    <thead><tr><th>Activity</th><th>Details</th><th>Done by</th><th>When</th></tr></thead>
+    <tbody>${items.length === 0 ? '<tr class="empty-row"><td colspan="4">No activity yet.</td></tr>' : items.map(i => `
+      <tr class="static-row">
+        <td class="strong">${esc(i.action)}</td>
+        <td><div class="ellipsis" style="max-width:420px;">${esc(i.detail || '')}</div></td>
+        <td>${esc(i.by || '—')}</td>
+        <td style="white-space:nowrap;">${fmtRelative(i.ts)}</td>
+      </tr>`).join('')}</tbody>
+  </table>`;
 }
+let dashTab = 'areas';
+function setDashTab(t){ dashTab = t; scheduleRender(); }
 
 function renderPlanning(){
   const tasks = planningTasks();
@@ -73,21 +74,14 @@ function renderPlanning(){
       </div>
     </div>
     ${planningKpisHtml()}
-    <div class="dash-grid">
-      <div class="panel">
-        <div class="panel-head"><h2>Areas</h2></div>
-        ${areasTableHtml()}
-      </div>
-      <div>
-        <div class="panel">
-          <div class="panel-head"><h2>To do</h2></div>
-          ${tasksHtml(tasks)}
-        </div>
-        <div class="panel">
-          <div class="panel-head"><h2>Recent activity</h2></div>
-          ${recentPlanningHtml()}
+    <div class="panel">
+      <div class="panel-head">
+        <div class="tabs">
+          <button class="tab ${dashTab === 'areas' ? 'active' : ''}" onclick="setDashTab('areas')">Areas<span class="n">${state.areas.filter(hasBoundary).length}</span></button>
+          <button class="tab ${dashTab === 'activity' ? 'active' : ''}" onclick="setDashTab('activity')">Recent activity</button>
         </div>
       </div>
+      ${dashTab === 'activity' ? recentPlanningHtml() : areasTableHtml()}
     </div>
   `);
 }

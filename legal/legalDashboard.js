@@ -63,7 +63,7 @@ function renderLegalDashboard(){
   const needs = sortedApplications(legalNeedsAction());
   const issued = state.applications.filter(a => a.stage === 'allocated').length;
   shell(`
-    ${topbar('Legal Dashboard', needs.length ? `${needs.length} application${needs.length === 1 ? ' needs' : 's need'} your action.` : 'You are up to date.')}
+    ${topbar('Legal Dashboard', [needs.length ? `${needs.length} application${needs.length === 1 ? ' needs' : 's need'} your action` : '', newOnlineSubmissions().length ? `${newOnlineSubmissions().length} online application${newOnlineSubmissions().length === 1 ? ' is' : 's are'} waiting to be accepted` : ''].filter(Boolean).join(' · ') || 'You are up to date.')}
     <div class="kpi-row">
       ${kpiCard('open', 'green', openRounds, 'Areas open for applications')}
       ${kpiCard('apps', 'blue', active, 'Applications in progress')}

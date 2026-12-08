@@ -1,7 +1,7 @@
 // Ndola Land Management System — shared page code.
 // Page protection, live data, sidebar, pop-ups, online status and the activity log.
 
-const state = { plots: [], applications: [], activityLog: [], users: [], categories: [], areas: [], rounds: [], areaFees: [], documents: [], noticeTemplates: [] };
+const state = { plots: [], applications: [], activityLog: [], users: [], categories: [], areas: [], rounds: [], areaFees: [], documents: [], noticeTemplates: [], formTemplates: [], publicApplications: [] };
 let currentUser = null;
 let currentView = null;
 let PAGE = null;
@@ -86,7 +86,7 @@ function startListeners(){
   unsubscribers.push(db.collection('applications').onSnapshot(s => {
     state.applications = s.docs.map(d => ({ id:d.id, ...d.data() })); scheduleRender();
   }, onErr));
-  ['categories','areas','rounds','areaFees','documents','noticeTemplates'].forEach(name => {
+  ['categories','areas','rounds','areaFees','documents','noticeTemplates','formTemplates'].forEach(name => {
     unsubscribers.push(db.collection(name).onSnapshot(s => {
       state[name] = s.docs.map(d => ({ id:d.id, ...d.data() })); scheduleRender();
     }, onErr));
@@ -94,6 +94,12 @@ function startListeners(){
   unsubscribers.push(db.collection('activityLog').orderBy('ts','desc').limit(500).onSnapshot(s => {
     state.activityLog = s.docs.map(d => ({ id:d.id, ...d.data() })); scheduleRender();
   }, onErr));
+  // Applications sent from the public page, waiting for Legal (Legal and Auditor only)
+  if(['legal','auditor'].includes(PAGE.role)){
+    unsubscribers.push(db.collection('publicApplications').onSnapshot(s => {
+      state.publicApplications = s.docs.map(d => ({ id:d.id, ...d.data() })); scheduleRender();
+    }, onErr));
+  }
   if(PAGE.needsUsers){
     unsubscribers.push(db.collection('users').onSnapshot(s => {
       state.users = s.docs.map(d => ({ id:d.id, ...d.data() })); scheduleRender();
@@ -323,7 +329,7 @@ function applicationsTableHtml(list, opts = {}){
           const s = STAGES[a.stage] || {};
           return `
           <tr onclick="openApplication('${a.id}')">
-            <td>${esc(a.serialNumber)}</td>
+            <td>${esc(a.serialNumber)}${a.source === 'online' ? '<div class="sub-line">Online</div>' : ''}</td>
             <td><div class="strong-line">${esc(applicantName(a))}</div><div class="sub-line">${esc(a.applicant && a.applicant.nrc)}</div></td>
             <td><div class="strong-line">${esc(a.plotNumber)}</div><div class="sub-line">${esc(a.categoryName || '')}</div></td>
             ${opts.showArea ? `<td>${esc(a.areaName || '—')}</td>` : ''}
@@ -403,6 +409,20 @@ function timelineHtml(a){
   return `<ul class="timeline">${steps.map(s => `
     <li class="${s.st}"><span class="mk"></span><div><div class="t">${s.t}</div>${s.d ? `<div class="d">${s.d}</div>` : ''}</div><div class="when">${s.when ? fmtDay(s.when) : ''}</div></li>`).join('')}</ul>`;
 }
+// Details taken from the paper application form (added for applications entered from now on)
+function applicantExtraHtml(a){
+  if(Array.isArray(a.formAnswers)) return formAnswersRows(a.formAnswers).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+  const p = a.applicant || {}, d = a.development || {};
+  const rows = [];
+  if(p.nationality) rows.push(['Nationality', esc(p.nationality)]);
+  if(p.age) rows.push(['Age', esc(String(p.age))]);
+  if(p.occupation) rows.push(['Occupation', esc(p.occupation)]);
+  if(d.description) rows.push(['Development', esc(d.description)]);
+  if(d.estimatedCost) rows.push(['Estimated cost', fmtK(d.estimatedCost)]);
+  if(d.ownerOccupied) rows.push(['Owner occupied', d.ownerOccupied === 'yes' ? 'Yes' : 'No']);
+  if(d.financing) rows.push(['Financing', (d.financing === 'mortgage' ? 'Mortgage or loan' : 'Own income') + (d.financingDetail ? ` · ${esc(d.financingDetail)}` : '')]);
+  return rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+}
 function applicationDetailsHtml(a){
   const p = a.applicant || {};
   return `
@@ -416,7 +436,8 @@ function applicationDetailsHtml(a){
     </div>
     <dl class="detail-list" style="margin-bottom:18px;">
       <dt>Plot</dt><dd><span class="code">${esc(a.plotNumber)}</span> ${catTag(a.categoryName)}</dd>
-      <dt>Area</dt><dd>${esc(a.areaName)} · ${a.sizeSqm} sqm</dd>
+      <dt>Area</dt><dd>${esc(a.areaName)}${a.sizeSqm ? ` · ${fmtSqm(a.sizeSqm)}` : ''}</dd>
+      ${applicantExtraHtml(a)}
     </dl>
     ${timelineHtml(a)}`;
 }
@@ -444,6 +465,16 @@ const DEFAULT_NOTICE_TEMPLATE = {
 };
 function noticeTemplateById(version){
   return version ? state.noticeTemplates.find(t => t.version === version) : null;
+}
+// The application form design Legal and the public page use (built-in one until IT publishes)
+function publishedFormVersion(){
+  const d = state.documents.find(x => x.id === 'legalFormDesign');
+  return d && d.publishedVersion ? d.publishedVersion : 0;
+}
+function publishedFormDesign(){
+  const v = publishedFormVersion();
+  const t = v ? state.formTemplates.find(x => x.version === v) : null;
+  return normaliseDesign(t || DEFAULT_FORM_DESIGN);
 }
 function publishedNoticeVersion(){
   const d = state.documents.find(x => x.id === 'legalDemandNotice');

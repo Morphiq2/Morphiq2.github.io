@@ -4,7 +4,7 @@
 // Sidebar links for every Legal page
 const LEGAL_NAV = [
   { view:'legal', label:'Dashboard', icon:'dash', href:'legalDashboard.html' },
-  { view:'legal-areas', label:'Areas', icon:'map', href:'legalAreas.html', badge: () => legalNeedsAction().length },
+  { view:'legal-areas', label:'Areas', icon:'map', href:'legalAreas.html', badge: () => legalNeedsAction().length + newOnlineSubmissions().length },
   { view:'legal-owners', label:'Plot owners', icon:'owners', href:'legalPlotOwners.html' },
   { view:'settings', label:'Settings', icon:'settings', href:'legalSettings.html' }
 ];
@@ -102,6 +102,7 @@ function openPlotModal(id){
 }
 
 // ---------- New application ----------
+let newAppDesign = null;   // the form design shown when the pop-up opened
 // areaId limits the choice to one area's plots
 function openNewApplication(plotId, areaId){
   const open = openPlotsForApplications().filter(p => !areaId || p.areaId === areaId);
@@ -114,12 +115,7 @@ function openNewApplication(plotId, areaId){
         ${open.map(p => { const r = roundForArea(p.areaId); return `<option value="${p.id}" ${p.id === plotId ? 'selected' : ''}>${esc(p.plotNumber)} · ${esc(p.areaName)} · ${esc(p.categoryName)} · ${plotApplications(p, r).length}/${r.limitPerPlot} applicants</option>`; }).join('')}
       </select>
     </div>
-    <div class="form-field"><label>Applicant full name</label><input id="naName" type="text" placeholder="First and last name"></div>
-    <div class="form-row-2">
-      <div class="form-field"><label>NRC number</label><input id="naNrc" type="text" placeholder="e.g. 123456/78/1"></div>
-      <div class="form-field"><label>Phone number</label><input id="naPhone" type="text" placeholder="e.g. 0977 123 456"></div>
-    </div>
-    <div class="form-field"><label>Address</label><input id="naAddress" type="text" placeholder="Physical address"></div>
+    ${formFieldsHtml(newAppDesign = publishedFormDesign(), 'na_')}
     <div class="action-box">
       <div class="fee-line"><span>Application fee (non-refundable)</span><strong id="naFee"></strong></div>
       <div class="form-field" style="margin-top:12px;"><label>Bank transaction ID</label><input id="naTx" type="text" placeholder="From the bank receipt"></div>
@@ -139,14 +135,18 @@ function showApplicationFee(){
   document.getElementById('naFee').textContent = fee !== null ? fmtK(fee) : 'Not set for this area';
 }
 
+// Applications sent from the public page that Legal has not accepted or rejected yet
+function newOnlineSubmissions(areaId){
+  return state.publicApplications.filter(s => s.status === 'new' && (!areaId || s.areaId === areaId));
+}
+
 function submitNewApplication(){
   const plotId = document.getElementById('naPlot').value;
-  const fullName = document.getElementById('naName').value.trim();
-  const nrc = document.getElementById('naNrc').value.trim();
-  const phone = document.getElementById('naPhone').value.trim();
-  const address = document.getElementById('naAddress').value.trim();
   const txId = document.getElementById('naTx').value.trim();
-  if(!fullName || !nrc){ alert("Enter the applicant's full name and NRC number."); return; }
+  const design = newAppDesign || publishedFormDesign();
+  const form = readFormAnswers(design, 'na_');
+  if(form.error){ alert(form.error); return; }
+  const { fullName, nrc } = form.applicant;
   if(!txId){ alert('Enter the bank transaction ID for the application fee.'); return; }
   const p = state.plots.find(x => x.id === plotId);
   const r = p && roundForArea(p.areaId);
@@ -161,7 +161,7 @@ function submitNewApplication(){
     const ref = await db.collection('applications').add({
       serialNumber, roundId: r.id, plotId: p.id, plotNumber: p.plotNumber,
       areaId: p.areaId, areaName: p.areaName, categoryId: p.categoryId, categoryName: p.categoryName, sizeSqm: p.sizeSqm,
-      applicant: { fullName, nrc, phone, address },
+      applicant: form.applicant, formAnswers: form.answers, formVersion: design.version || 0,
       appFee: { amount: fee, txId, status:'pending', enteredAt: now, enteredBy: currentUser.username },
       stage: 'fee_check', submittedAt: now, submittedBy: currentUser.username, updatedAt: now
     });
