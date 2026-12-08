@@ -70,7 +70,7 @@ function listHtml(){
   const open = openAreas();
   return `
     <h1>Apply for a plot</h1>
-    <p class="lead">Choose an area, then a plot. Pay the application fee at the bank before you apply.</p>
+
     ${open.length === 0 ? '<div class="notice">No areas are open for applications at the moment. Please check again later.</div>' : `
     <div class="list">
       ${open.map(({ area, round }) => {
